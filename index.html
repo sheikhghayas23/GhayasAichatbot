@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<!--
+GHAYAS AI Student Hub (everything in one file)
+SETUP CHECKLIST
+Firebase console: Authentication > Sign-in method > turn on Email/Password.
+Firebase console: Realtime Database > create it. Copy its URL into databaseURL (near the bottom).
+Then go to the Rules tab and paste the rules from the block id="firebase-rules" at the bottom of this file.
+AI (free): get a key at aistudio.google.com. Make a Cloudflare Worker, paste the code from the block
+id="cloudflare-worker-code" at the bottom of this file, add your key as a Secret named GEMINI_API_KEY,
+then paste the worker URL into AI_URL (top of the main script).
+Calendar: put your school's Google Calendar embed link into CAL_URL.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>GHAYAS AI Chatbot</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+font-family: 'Poppins', system-ui, Arial, sans-serif;
+background: linear-gradient(180deg, #0b0f1a 0%, #0f172a 60%);
+color: #E6EEF6; display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
+}
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible {
+outline: 2px solid #22D3EE; outline-offset: 2px;
+}
+input[type=checkbox] { accent-color: #22D3EE; width: 18px; height: 18px; flex-shrink: 0; cursor: pointer; }
+/* ===== HEADER ===== */
+header {
+display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px;
+background: linear-gradient(90deg, #8B5CF6, #22D3EE); box-shadow: 0 6px 30px rgba(10,12,25,0.6);
+}
+.menu-btn { font-size: 22px; background: none; border: none; color: white; cursor: pointer; padding: 4px 8px; }
+.title { flex: 1; text-align: center; min-width: 170px; }
+.title h1 { font-size: 1.2rem; }
+.title .subtitle { font-size: 0.8rem; font-weight: 500; color: rgba(255,255,255,0.85); }
+.controls { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.btn {
+background: linear-gradient(90deg, #6b4cff, #12c2e9); color: white; border: none; font-family: inherit;
+padding: 9px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 0.9rem;
+transition: transform .14s, filter .14s;
+}
+.btn:hover { transform: translateY(-2px); filter: brightness(1.08); }
+.btn:disabled { opacity: .6; cursor: wait; transform: none; }
+.btn.ghost { background: transparent; border: 1px solid rgba(255,255,255,0.25); }
+.btn.active { outline: 2px solid white; }
+.stats-chip { background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.3); }
+/* ===== MAIN PANEL ===== */
+.container { flex: 1; min-height: 0; padding: 14px; display: flex; }
+.chat-panel {
+flex: 1; border-radius: 12px; overflow: hidden; position: relative;
+background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05);
+box-shadow: 0 8px 40px rgba(3,8,20,0.6);
+}
+.view-frame { display: block; width: 100%; height: 100%; border: none; background: white; }
+/* AI tutor chat */
+.tutor { height: 100%; flex-direction: column; background: #0c1626; }
+.tutor-top { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.tutor-msgs { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: 80%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; line-height: 1.5; font-size: 0.95rem; word-break: break-word; }
+.msg.bot { background: #172634; align-self: flex-start; border-bottom-left-radius: 4px; }
+.msg.me { background: linear-gradient(90deg, #6b4cff, #12c2e9); align-self: flex-end; border-bottom-right-radius: 4px; }
+.msg.err { background: #3b1420; }
+.msg.typing { opacity: .7; font-style: italic; }
+.tutor-input { display: flex; gap: 8px; padding: 12px; border-top: 1px solid rgba(255,255,255,0.06); align-items: flex-end; }
+.tutor-input .field { margin-top: 0; resize: none; }
+/* ===== SIDEBAR ===== */
+.sidebar {
+position: fixed; left: -290px; top: 0; height: 100%; width: 270px;
+background: rgba(17,24,39,0.98); padding: 18px; overflow-y: auto;
+border-right: 2px solid rgba(139,92,246,0.3); transition: left .3s ease; z-index: 200;
+}
+.sidebar.open { left: 0; }
+.sidebar-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.sidebar h2 { color: #22D3EE; }
+.group-label { font-size: 0.8rem; color: #BFE9FF; opacity: .75; margin: 14px 0 6px; }
+.sidebar .tool-btn {
+width: 100%; margin-bottom: 6px; padding: 9px 10px; border-radius: 10px; border: none; text-align: left;
+background: linear-gradient(135deg, #8B5CF6, #22D3EE); color: white; cursor: pointer; font-size: 0.9rem; font-family: inherit;
+}
+.x-btn { background: none; border: none; color: #22D3EE; font-size: 1.2rem; cursor: pointer; padding: 2px 6px; }
+/* ===== TOOL POPUPS ===== */
+.tool {
+position: fixed; right: 18px; bottom: 18px; width: 350px; max-height: 82%;
+background: #0f2433; border-radius: 14px; padding: 16px; overflow: auto;
+box-shadow: 0 12px 40px rgba(2,6,18,0.8); border: 1px solid rgba(255,255,255,0.06);
+display: none; z-index: 210;
+}
+.tool.wide { width: 470px; }
+.tool.show { display: block; animation: slideUp .25s ease; }
+@keyframes slideUp { from { transform: translateY(20px); opacity: 0 } to { transform: none; opacity: 1 } }
+.tool-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.row { display: flex; gap: 8px; margin-top: 8px; align-items: flex-end; }
+.row.wrap { flex-wrap: wrap; }
+.between { justify-content: space-between; align-items: center; }
+.grow { flex: 1; min-width: 0; }
+.center { text-align: center; }
+.field {
+width: 100%; margin-top: 10px; padding: 10px; border-radius: 10px; font-size: 0.92rem;
+border: 1px solid rgba(255,255,255,0.08); background: #071022; color: #E6EEF6; font-family: inherit;
+}
+.field.sm { margin-top: 0; padding: 8px; }
+textarea.field { resize: vertical; line-height: 1.5; }
+label.lbl { display: block; font-size: 0.8rem; opacity: 0.85; margin-top: 10px; }
+label.lbl .field { margin-top: 4px; }
+.hint { opacity: .8; display: block; margin-top: 8px; font-size: 0.8rem; }
+.sub { margin-top: 16px; font-size: 0.9rem; color: #22D3EE; }
+.list { list-style: none; margin-top: 10px; max-height: 320px; overflow: auto; }
+.item { background: #172634; margin-bottom: 8px; padding: 10px; border-radius: 10px; display: flex; align-items: center; gap: 10px; word-break: break-word; }
+.item.done .item-title { text-decoration: line-through; opacity: .55; }
+.item-title { flex: 1; min-width: 0; }
+.meta { display: block; font-size: 0.78rem; opacity: .8; margin-top: 2px; }
+.del { background: #ff8da0; border: none; border-radius: 8px; padding: 6px 8px; cursor: pointer; color: white; flex-shrink: 0; }
+.empty { opacity: .7; font-size: 0.88rem; padding: 6px 0; list-style: none; }
+.due.over { color: #ff8da0; font-weight: 600; }
+.due.today { color: #ffd166; font-weight: 600; }
+.due.soon { color: #fde68a; }
+.due.ok { color: #34d399; }
+.seg { display: flex; gap: 4px; background: #071022; padding: 4px; border-radius: 10px; margin-top: 10px; }
+.seg-btn { flex: 1; background: transparent; border: none; color: #BFE9FF; padding: 8px 6px; border-radius: 8px; cursor: pointer; font-family: inherit; font-size: 0.82rem; }
+.seg-btn.active { background: linear-gradient(90deg, #6b4cff, #12c2e9); color: #fff; }
+.big-time { font-size: 3.2rem; font-weight: 700; text-align: center; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.bar { height: 8px; background: #071022; border-radius: 99px; margin-top: 12px; overflow: hidden; }
+.bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, #8B5CF6, #22D3EE); transition: width .3s; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin-top: 12px; }
+.stat { background: #071022; border-radius: 10px; padding: 10px; text-align: center; }
+.stat b { display: block; font-size: 1.35rem; }
+.stat span { font-size: 0.75rem; opacity: .8; }
+details.settings { margin-top: 12px; }
+details.settings summary { cursor: pointer; font-size: 0.85rem; opacity: .85; }
+.link-card { background: #172b3a; padding: 12px; border-radius: 10px; margin-top: 8px; }
+.link-card a { color: #BFE9FF; font-weight: 600; text-decoration: none; }
+.cite-out { margin-top: 10px; font-size: 0.9rem; line-height: 1.5; }
+.cite-out p { margin-top: 8px; background: #071022; padding: 8px; border-radius: 8px; }
+.ai-out { margin-top: 12px; white-space: pre-wrap; line-height: 1.55; font-size: 0.92rem; }
+/* quiz */
+.quiz-progress { font-size: 0.8rem; opacity: .8; margin-top: 10px; }
+.quiz-q { font-weight: 600; margin-top: 6px; line-height: 1.45; }
+.opt { display: block; width: 100%; text-align: left; margin-top: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: #071022; color: inherit; cursor: pointer; font-family: inherit; font-size: 0.9rem; }
+.opt:hover:not(:disabled) { border-color: #22D3EE; }
+.opt:disabled { cursor: default; }
+.opt.right { border-color: #34d399; background: #0d3b2e; }
+.opt.wrong { border-color: #ff8da0; background: #3b1420; }
+.quiz-feedback { margin-top: 10px; font-size: 0.9rem; line-height: 1.5; }
+.score { font-size: 2.6rem; font-weight: 700; text-align: center; margin-top: 14px; }
+/* schedule */
+.days { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.days label { background: #071022; padding: 6px 10px; border-radius: 8px; font-size: 0.85rem; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+.days input { width: 15px; height: 15px; }
+.sched-day { margin-top: 12px; }
+.sched-day h4 { font-size: 0.88rem; color: #BFE9FF; margin-bottom: 6px; }
+.sched-day.today h4 { color: #22D3EE; }
+.item.now { border: 1px solid #22D3EE; }
+#schedFileView img { max-width: 100%; border-radius: 10px; margin-top: 10px; display: block; }
+#schedFileView iframe { width: 100%; height: 420px; border: none; border-radius: 10px; margin-top: 10px; background: white; }
+/* gpa */
+.gpa-row { display: grid; grid-template-columns: 1fr 66px 58px 88px 30px; gap: 6px; margin-top: 8px; align-items: center; }
+.gpa-head { font-size: 0.75rem; opacity: .7; margin-top: 12px; }
+/* progress */
+.days-dots { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.dot { width: 18px; height: 18px; border-radius: 5px; background: #071022; border: 1px solid rgba(255,255,255,0.1); }
+.dot.on { background: #22D3EE; }
+.dot.today { outline: 2px solid #8B5CF6; }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-top: 8px; }
+.badge { background: #071022; border-radius: 10px; padding: 8px; text-align: center; font-size: 0.74rem; line-height: 1.3; }
+.badge .ic { font-size: 1.6rem; display: block; }
+.badge.locked { opacity: .35; filter: grayscale(1); }
+/* ===== FLASHCARD MODAL ===== */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(2,6,18,0.7); display: none; align-items: center; justify-content: center; z-index: 260; padding: 12px; }
+.modal-backdrop.show { display: flex; }
+.stack-modal { width: 100%; max-width: 640px; background: linear-gradient(180deg, #091322, #0d2540); border-radius: 14px; padding: 18px; box-shadow: 0 20px 60px rgba(3,8,20,0.8); }
+.stack-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.stack-area { position: relative; height: 300px; margin-top: 16px; display: flex; align-items: center; justify-content: center; perspective: 1200px; }
+.ghost-card, .flip-card { position: absolute; width: min(420px, 92%); height: 240px; border-radius: 12px; }
+.ghost-card { background: #12203a; box-shadow: 0 10px 30px rgba(2,6,18,0.5); }
+.ghost-card.g1 { transform: translateY(10px) scale(0.96); opacity: .7; }
+.ghost-card.g2 { transform: translateY(20px) scale(0.92); opacity: .4; }
+.flip-card { cursor: pointer; }
+.card-inner { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .5s ease; }
+.flip-card.flipped .card-inner { transform: rotateY(180deg); }
+.face { position: absolute; inset: 0; border-radius: 12px; padding: 20px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 1.25rem; font-weight: 700; backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 20px 50px rgba(2,6,18,0.6); overflow: auto; }
+.face.front { background: linear-gradient(90deg, #12203a, #19283f); }
+.face.back { background: linear-gradient(90deg, #0d314a, #0b2540); transform: rotateY(180deg); color: #BFE9FF; }
+.stack-controls { display: flex; gap: 8px; margin-top: 16px; justify-content: center; align-items: center; }
+.small-btn { background: transparent; color: #BFE9FF; border: 1px solid rgba(191,233,255,0.25); padding: 8px 12px; border-radius: 8px; cursor: pointer; font-family: inherit; }
+#cardCounter { min-width: 60px; text-align: center; font-size: 0.9rem; opacity: .85; }
+/* ===== AUTH ===== */
+.auth-box { background: linear-gradient(180deg, #071423, #0c2338); padding: 18px; border-radius: 12px; width: 100%; max-width: 360px; border: 1px solid rgba(255,255,255,0.06); }
+#authStatus { margin-top: 10px; color: #BFE9FF; font-size: 0.9rem; }
+/* ===== TOAST ===== */
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); background: #172634; color: #fff; padding: 10px 16px; border-radius: 12px; box-shadow: 0 10px 30px rgba(2,6,18,0.7); border: 1px solid rgba(34,211,238,0.3); opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; z-index: 400; font-size: 0.92rem; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* ===== PHONES ===== */
+@media (max-width: 600px) {
+.container { padding: 8px; }
+.tool, .tool.wide { width: auto; left: 8px; right: 8px; bottom: 8px; max-height: 85%; }
+.stack-area { height: 240px; }
+.ghost-card, .flip-card { height: 190px; }
+.face { font-size: 1.05rem; }
+.msg { max-width: 92%; }
+.gpa-row { grid-template-columns: 1fr 1fr 1fr 30px; }
+.gpa-row > :first-child { grid-column: 1 / -1; }
+.gpa-head { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header>
+<button class="menu-btn" onclick="toggleSidebar()" aria-label="Open tools">☰</button>
+<div class="title">
+<h1>GHAYAS AI Chatbot 🤖</h1>
+<div class="subtitle">Smart • Simple • Speedy</div>
+</div>
+<div class="controls">
+<button class="btn tab active" data-view="chat" onclick="showView('chat')">Chat</button>
+<button class="btn tab" data-view="tutor" onclick="showView('tutor')">✨ AI Tutor</button>
+<button class="btn tab" data-view="cal" onclick="showView('cal')">Calendar</button>
+<button class="btn tab" data-view="ti84" onclick="showView('ti84')">TI-84</button>
+<button id="statsChip" class="btn stats-chip" onclick="openTool('progress')" aria-label="Streak and points">🔥 0 ⭐ 0</button>
+<button id="authBtn" class="btn" onclick="authBtnClick()">Sign in / Sign up</button>
+</div>
+</header>
+<div class="container">
+<div class="chat-panel">
+<iframe id="chatView" class="view-frame" title="Chat" src="https://www.chatbase.co/chatbot-iframe/lXH4cGl6aJtp_bEFqlEcc" allow="microphone; clipboard-write"></iframe>
+<div id="tutorView" class="tutor" style="display:none">
+<div class="tutor-top"><strong>✨ AI Tutor</strong><button class="small-btn" onclick="clearTutor()">New chat</button></div>
+<div id="tutorMsgs" class="tutor-msgs" aria-live="polite"></div>
+<div class="tutor-input">
+<textarea id="tutorInput" class="field" rows="2" placeholder="Ask anything about your classes..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendTutor()}"></textarea>
+<button id="tutorSend" class="btn" onclick="sendTutor()">Send</button>
+</div>
+</div>
+<iframe id="calView" class="view-frame" title="Calendar" style="display:none"></iframe>
+<iframe id="tiView" class="view-frame" title="TI-84 calculator" allow="fullscreen" style="display:none"></iframe>
+</div>
+</div>
+<!-- ===== SIDEBAR ===== -->
+<aside id="sidebar" class="sidebar">
+<div class="sidebar-head">
+<h2>Tools</h2>
+<button class="x-btn" onclick="toggleSidebar(false)" aria-label="Close tools">✕</button>
+</div>
+<div class="group-label">Study</div>
+<button class="tool-btn" onclick="openTool('ai')">✨ AI study helper</button>
+<button class="tool-btn" onclick="openTool('quiz')">❓ Quiz generator</button>
+<button class="tool-btn" onclick="openAI('flashcards')">🧠 AI flashcards</button>
+<button class="tool-btn" onclick="openTool('flash')">🃏 My flashcards</button>
+<button class="tool-btn" onclick="openAI('summarize')">📄 Summarizer</button>
+<div class="group-label">Plan</div>
+<button class="tool-btn" onclick="openTool('assign')">📚 Assignments</button>
+<button class="tool-btn" onclick="openTool('schedule')">🗓 Class schedule</button>
+<button class="tool-btn" onclick="openTool('pomo')">🍅 Pomodoro</button>
+<button class="tool-btn" onclick="openTool('timer')">⏱ Timer</button>
+<button class="tool-btn" onclick="openTool('todo')">📝 To-do list</button>
+<button class="tool-btn" onclick="openTool('goals')">🎯 Goals</button>
+<div class="group-label">Tools</div>
+<button class="tool-btn" onclick="openTool('notes')">🗒 Notes</button>
+<button class="tool-btn" onclick="openTool('wordcount')">🔢 Word counter</button>
+<button class="tool-btn" onclick="openTool('gpa')">📊 GPA calculator</button>
+<button class="tool-btn" onclick="showView('ti84'); toggleSidebar(false)">🧮 TI-84 calculator</button>
+<button class="tool-btn" onclick="openTool('converter')">⚖️ Unit converter</button>
+<button class="tool-btn" onclick="openTool('citation')">🧾 Citation builder</button>
+<button class="tool-btn" onclick="openTool('speech')">🗣️ Speech to text</button>
+<button class="tool-btn" onclick="openTool('tts')">🔊 Text to speech</button>
+<button class="tool-btn" onclick="openTool('links')">🌐 Links</button>
+<div class="group-label">Progress</div>
+<button class="tool-btn" onclick="openTool('progress')">🔥 Streak and badges</button>
+</aside>
+<!-- ===== AI STUDY HELPER ===== -->
+<div id="ai" class="tool wide" role="dialog" aria-label="AI study helper">
+<div class="tool-head"><h3>✨ AI study helper</h3><button class="x-btn" onclick="closeTool('ai')" aria-label="Close">✕</button></div>
+<select id="aiTool" class="field" onchange="setAIPlaceholder()">
+<option value="flashcards">🧠 Make flashcards</option>
+<option value="summarize">📄 Summarize a reading</option>
+<option value="explain">🧩 Explain step by step</option>
+<option value="essay">✍️ Feedback on my writing</option>
+</select>
+<textarea id="aiInput" class="field" rows="7"></textarea>
+<div class="row">
+<button id="aiBtn" class="btn" onclick="runAI()">Go</button>
+<button class="btn ghost" onclick="copyAI()">Copy answer</button>
+</div>
+<div id="aiOutput" class="ai-out"></div>
+<small class="hint">Don't type personal info (full name, address, phone). AI can make mistakes, so double-check.</small>
+</div>
+<!-- ===== QUIZ GENERATOR ===== -->
+<div id="quiz" class="tool wide" role="dialog" aria-label="Quiz generator">
+<div class="tool-head"><h3>❓ Quiz generator</h3><button class="x-btn" onclick="closeTool('quiz')" aria-label="Close">✕</button></div>
+<div id="quizSetup">
+<textarea id="quizInput" class="field" rows="5" placeholder="Type a topic (like &quot;the water cycle&quot;) or paste your notes"></textarea>
+<div class="row">
+<label class="lbl grow">Questions
+<select id="quizCount" class="field"><option value="5">5</option><option value="10">10</option></select>
+</label>
+<label class="lbl grow">Level
+<select id="quizLevel" class="field"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>
+</label>
+</div>
+<button id="quizBtn" class="btn" style="margin-top:10px;" onclick="generateQuiz()">Make my quiz</button>
+<small id="quizStatus" class="hint"></small>
+</div>
+<div id="quizArea" hidden></div>
+</div>
+<!-- ===== ASSIGNMENTS ===== -->
+<div id="assign" class="tool wide" role="dialog" aria-label="Assignments">
+<div class="tool-head"><h3>📚 Assignments</h3><button class="x-btn" onclick="closeTool('assign')" aria-label="Close">✕</button></div>
+<input id="asTitle" class="field" placeholder="What's the assignment?" onkeydown="if(event.key==='Enter') addAssignment()" />
+<div class="row">
+<input id="asClass" class="field" placeholder="Class (like Math)" />
+<input id="asDue" class="field" type="date" aria-label="Due date" />
+</div>
+<button class="btn" style="margin-top:10px;" onclick="addAssignment()">Add assignment</button>
+<div class="row between">
+<small id="asSummary" class="hint"></small>
+<label class="hint" style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="asShowDone" onchange="showDoneAssign=this.checked; renderAssignments()"> Show done</label>
+</div>
+<ul id="asList" class="list"></ul>
+</div>
+<!-- ===== CLASS SCHEDULE ===== -->
+<div id="schedule" class="tool wide" role="dialog" aria-label="Class schedule">
+<div class="tool-head"><h3>🗓 Class schedule</h3><button class="x-btn" onclick="closeTool('schedule')" aria-label="Close">✕</button></div>
+<div class="seg">
+<button id="segManual" class="seg-btn active" onclick="schedTab('manual')">Type it in</button>
+<button id="segUpload" class="seg-btn" onclick="schedTab('upload')">Upload picture or PDF</button>
+</div>
+<div id="schedManual">
+<div class="row">
+<input id="scName" class="field" placeholder="Class name" />
+<input id="scRoom" class="field" placeholder="Room (optional)" />
+</div>
+<div class="row">
+<label class="lbl grow">Starts<input id="scStart" class="field" type="time" /></label>
+<label class="lbl grow">Ends<input id="scEnd" class="field" type="time" /></label>
+</div>
+<div class="days" id="scDays">
+<label><input type="checkbox" value="1">Mon</label>
+<label><input type="checkbox" value="2">Tue</label>
+<label><input type="checkbox" value="3">Wed</label>
+<label><input type="checkbox" value="4">Thu</label>
+<label><input type="checkbox" value="5">Fri</label>
+<label><input type="checkbox" value="6">Sat</label>
+<label><input type="checkbox" value="0">Sun</label>
+</div>
+<button class="btn" style="margin-top:10px;" onclick="addClass()">Add class</button>
+<small id="scMsg" class="hint"></small>
+<div id="scList"></div>
+</div>
+<div id="schedUpload" hidden>
+<input type="file" id="scFile" class="field" accept="image/*,application/pdf" onchange="handleScheduleFile(this)" />
+<small id="schedFileMsg" class="hint">Upload a photo, screenshot, or PDF of your schedule. It's saved on this device only.</small>
+<div id="schedFileView"></div>
+<button id="schedFileRemove" class="btn ghost" style="margin-top:10px;" hidden onclick="removeScheduleFile()">Remove file</button>
+</div>
+</div>
+<!-- ===== POMODORO ===== -->
+<div id="pomo" class="tool" role="dialog" aria-label="Pomodoro">
+<div class="tool-head"><h3>🍅 Pomodoro</h3><button class="x-btn" onclick="closeTool('pomo')" aria-label="Close">✕</button></div>
+<div class="seg">
+<button class="seg-btn" data-mode="focus" onclick="pomoSetMode('focus')">Focus</button>
+<button class="seg-btn" data-mode="short" onclick="pomoSetMode('short')">Short break</button>
+<button class="seg-btn" data-mode="long" onclick="pomoSetMode('long')">Long break</button>
+</div>
+<div id="pomoTime" class="big-time">25:00</div>
+<div id="pomoInfo" class="hint center"></div>
+<div class="row">
+<button id="pomoStartBtn" class="btn grow" onclick="pomoToggle()">Start</button>
+<button class="btn ghost" onclick="pomoReset()">Reset</button>
+<button class="btn ghost" onclick="pomoSkip()">Skip</button>
+</div>
+<details class="settings">
+<summary>Change times (minutes)</summary>
+<div class="row">
+<label class="lbl grow">Focus<input id="pfFocus" class="field" type="number" min="1" max="180" onchange="pomoSettings()" /></label>
+<label class="lbl grow">Short<input id="pfShort" class="field" type="number" min="1" max="60" onchange="pomoSettings()" /></label>
+<label class="lbl grow">Long<input id="pfLong" class="field" type="number" min="1" max="60" onchange="pomoSettings()" /></label>
+</div>
+</details>
+</div>
+<!-- ===== TIMER ===== -->
+<div id="timer" class="tool" role="dialog" aria-label="Timer">
+<div class="tool-head"><h3>⏱ Timer</h3><button class="x-btn" onclick="closeTool('timer')" aria-label="Close">✕</button></div>
+<div class="row">
+<input id="timerMin" class="field" type="number" min="0" placeholder="Min" />
+<input id="timerSec" class="field" type="number" min="0" max="59" placeholder="Sec" />
+</div>
+<div class="row">
+<button class="btn" onclick="startTimer()">Start</button>
+<button class="btn ghost" onclick="pauseTimer()">Pause</button>
+<button class="btn ghost" onclick="resetTimer()">Reset</button>
+</div>
+<p id="timerDisplay" class="big-time">00:00</p>
+</div>
+<!-- ===== TO-DO ===== -->
+<div id="todo" class="tool" role="dialog" aria-label="To-do list">
+<div class="tool-head"><h3>📝 To-do list</h3><button class="x-btn" onclick="closeTool('todo')" aria-label="Close">✕</button></div>
+<input id="taskInput" class="field" placeholder="Add a task" onkeydown="if(event.key==='Enter') addTask()" />
+<div class="row">
+<button class="btn" onclick="addTask()">Add</button>
+<button class="btn ghost" onclick="clearTasks()">Clear all</button>
+</div>
+<ul id="taskList" class="list"></ul>
+</div>
+<!-- ===== GOALS ===== -->
+<div id="goals" class="tool" role="dialog" aria-label="Goals">
+<div class="tool-head"><h3>🎯 Weekly goals</h3><button class="x-btn" onclick="closeTool('goals')" aria-label="Close">✕</button></div>
+<input id="goalInput" class="field" placeholder="Like: study 3 hours for the bio test" onkeydown="if(event.key==='Enter') addGoal()" />
+<button class="btn" style="margin-top:8px;" onclick="addGoal()">Add goal</button>
+<div class="bar"><div id="goalBar" class="bar-fill"></div></div>
+<small id="goalText" class="hint"></small>
+<ul id="goalList" class="list"></ul>
+<button class="btn ghost" style="margin-top:6px;" onclick="clearDoneGoals()">Clear finished goals</button>
+</div>
+<!-- ===== NOTES ===== -->
+<div id="notes" class="tool wide" role="dialog" aria-label="Notes">
+<div class="tool-head"><h3>🗒 Notes</h3><button class="x-btn" onclick="closeTool('notes')" aria-label="Close">✕</button></div>
+<div class="row">
+<select id="noteSelect" class="field grow" onchange="selectNote(this.value)" aria-label="Pick a note"></select>
+<button class="btn" onclick="newNote()" aria-label="New note">＋</button>
+<button class="btn ghost" onclick="deleteNote()" aria-label="Delete note">🗑</button>
+</div>
+<input id="noteTitle" class="field" placeholder="Title" oninput="noteInput()" />
+<textarea id="noteBody" class="field" rows="10" placeholder="Start typing..." oninput="noteInput()"></textarea>
+<small id="noteSaved" class="hint">Saved ✓</small>
+<div class="row wrap">
+<button class="btn" onclick="noteToAI('flashcards')">✨ Flashcards from note</button>
+<button class="btn" onclick="noteToAI('summarize')">✨ Summarize note</button>
+<button class="btn ghost" onclick="downloadNote()">Download</button>
+</div>
+</div>
+<!-- ===== WORD COUNTER ===== -->
+<div id="wordcount" class="tool wide" role="dialog" aria-label="Word counter">
+<div class="tool-head"><h3>🔢 Word counter</h3><button class="x-btn" onclick="closeTool('wordcount')" aria-label="Close">✕</button></div>
+<textarea id="wcInput" class="field" rows="8" placeholder="Paste or type your writing" oninput="countWords()"></textarea>
+<div id="wcStats" class="stat-grid"></div>
+</div>
+<!-- ===== GPA ===== -->
+<div id="gpa" class="tool wide" role="dialog" aria-label="GPA calculator">
+<div class="tool-head"><h3>📊 GPA calculator</h3><button class="x-btn" onclick="closeTool('gpa')" aria-label="Close">✕</button></div>
+<div class="gpa-row gpa-head"><span>Class</span><span>Grade</span><span>Credits</span><span>Level</span><span></span></div>
+<div id="gpaRows"></div>
+<button class="btn" style="margin-top:10px;" onclick="addGpaRow()">＋ Add class</button>
+<div id="gpaResult" class="stat-grid"></div>
+<small class="hint">4.0 scale. Honors adds 0.5 and AP/IB adds 1.0 to the weighted GPA. Schools differ, so check yours.</small>
+</div>
+<!-- ===== UNIT CONVERTER ===== -->
+<div id="converter" class="tool" role="dialog" aria-label="Unit converter">
+<div class="tool-head"><h3>⚖️ Unit converter</h3><button class="x-btn" onclick="closeTool('converter')" aria-label="Close">✕</button></div>
+<select id="unitCategory" class="field" onchange="populateUnits()">
+<option value="length">Length</option>
+<option value="weight">Weight</option>
+<option value="volume">Volume</option>
+<option value="temperature">Temperature</option>
+</select>
+<input id="unitValue" class="field" type="number" placeholder="Value" />
+<div class="row">
+<select id="unitFrom" class="field"></select>
+<select id="unitTo" class="field"></select>
+</div>
+<button class="btn" style="margin-top:10px;" onclick="convertUnits()">Convert</button>
+<div id="unitResult" style="margin-top:12px; font-weight:700;"></div>
+</div>
+<!-- ===== CITATION BUILDER ===== -->
+<div id="citation" class="tool" role="dialog" aria-label="Citation builder">
+<div class="tool-head"><h3>🧾 Citation builder</h3><button class="x-btn" onclick="closeTool('citation')" aria-label="Close">✕</button></div>
+<label class="lbl">Author first name<input id="citeFirst" class="field" /></label>
+<label class="lbl">Author last name<input id="citeLast" class="field" /></label>
+<label class="lbl">Page or article title<input id="citeTitle" class="field" /></label>
+<label class="lbl">Website name<input id="citeSite" class="field" placeholder="Like BBC News" /></label>
+<label class="lbl">Date published<input id="citeDate" class="field" type="date" /></label>
+<label class="lbl">URL<input id="citeUrl" class="field" type="url" /></label>
+<button class="btn" style="margin-top:10px;" onclick="generateCitation()">Generate</button>
+<div class="cite-out">
+<p><strong>MLA:</strong> <span id="mlaCitation"></span></p>
+<p><strong>APA:</strong> <span id="apaCitation"></span></p>
+<p><strong>Chicago:</strong> <span id="chiCitation"></span></p>
+</div>
+</div>
+<!-- ===== SPEECH TO TEXT ===== -->
+<div id="speech" class="tool" role="dialog" aria-label="Speech to text">
+<div class="tool-head"><h3>🗣️ Speech to text</h3><button class="x-btn" onclick="closeTool('speech')" aria-label="Close">✕</button></div>
+<textarea id="speechOutput" class="field" rows="5" placeholder="Your speech will appear here..."></textarea>
+<div class="row">
+<button class="btn" onclick="startSpeech()">Start dictation</button>
+<button class="btn ghost" onclick="stopSpeech()">Stop</button>
+</div>
+<small class="hint" id="speechHint">Works in Chrome or Edge. Allow mic access when asked.</small>
+</div>
+<!-- ===== TEXT TO SPEECH ===== -->
+<div id="tts" class="tool" role="dialog" aria-label="Text to speech">
+<div class="tool-head"><h3>🔊 Text to speech</h3><button class="x-btn" onclick="closeTool('tts')" aria-label="Close">✕</button></div>
+<textarea id="ttsInput" class="field" rows="4" placeholder="Type text to read..."></textarea>
+<select id="voiceSelect" class="field" aria-label="Voice"></select>
+<label class="lbl">Speed: <span id="rateLbl">1.0</span>x
+<input id="ttsRate" type="range" min="0.6" max="1.6" step="0.1" value="1" style="width:100%"
+oninput="document.getElementById('rateLbl').textContent=Number(this.value).toFixed(1)" />
+</label>
+<div class="row">
+<button class="btn" onclick="speakTTS()">Read aloud</button>
+<button class="btn ghost" onclick="speechSynthesis.cancel()">Stop</button>
+</div>
+</div>
+<!-- ===== LINKS ===== -->
+<div id="links" class="tool" role="dialog" aria-label="Links">
+<div class="tool-head"><h3>🌐 Useful links</h3><button class="x-btn" onclick="closeTool('links')" aria-label="Close">✕</button></div>
+<div class="link-card"><a href="https://brownschool.org/" target="_blank" rel="noopener">🏫 Brown School</a></div>
+<div class="link-card"><a href="https://sunysccc.edu/" target="_blank" rel="noopener">🎓 SUNY SCCC</a></div>
+<div class="link-card"><a href="https://www.wikipedia.org/" target="_blank" rel="noopener">📘 Wikipedia</a></div>
+<div class="link-card"><a href="https://www.khanacademy.org/" target="_blank" rel="noopener">📚 Khan Academy</a></div>
+</div>
+<!-- ===== FLASHCARDS ===== -->
+<div id="flash" class="tool" role="dialog" aria-label="Flashcards">
+<div class="tool-head"><h3>🃏 My flashcards</h3><button class="x-btn" onclick="closeTool('flash')" aria-label="Close">✕</button></div>
+<textarea id="flashInput" class="field" rows="7" placeholder="One card per line, like:&#10;Capital of France: Paris&#10;2 + 2: 4"></textarea>
+<div class="row">
+<button class="btn" onclick="openFlashStack()">Study cards</button>
+<button class="btn ghost" onclick="openAI('flashcards')">✨ Make with AI</button>
+</div>
+<small class="hint" id="flashHint"></small>
+</div>
+<!-- ===== STREAK & BADGES ===== -->
+<div id="progress" class="tool" role="dialog" aria-label="Streak and badges">
+<div class="tool-head"><h3>🔥 Streak and badges</h3><button class="x-btn" onclick="closeTool('progress')" aria-label="Close">✕</button></div>
+<div class="stat-grid">
+<div class="stat"><b id="pStreak">0</b><span>day streak</span></div>
+<div class="stat"><b id="pBest">0</b><span>best streak</span></div>
+<div class="stat"><b id="pPoints">0</b><span>points</span></div>
+</div>
+<small id="pToday" class="hint"></small>
+<h4 class="sub">Last 14 days</h4>
+<div id="pDays" class="days-dots"></div>
+<h4 class="sub">Badges</h4>
+<div id="pBadges" class="badges"></div>
+<small class="hint">How to earn points: focus session +10, assignment done +5, quiz +5 (and +2 per right answer), flashcard deck +5, goal +3, task +1.</small>
+</div>
+<!-- ===== FLASHCARD STUDY MODAL ===== -->
+<div id="stackBackdrop" class="modal-backdrop" onclick="if(event.target===this) closeFlashStack()">
+<div class="stack-modal" role="dialog" aria-label="Flashcards study mode">
+<div class="stack-header">
+<strong>Study mode</strong>
+<button class="small-btn" onclick="closeFlashStack()">Close</button>
+</div>
+<div class="stack-area" id="stackArea"></div>
+<div class="stack-controls">
+<button class="small-btn" onclick="prevCard()">← Prev</button>
+<button class="small-btn" onclick="flipTop()">Flip</button>
+<span id="cardCounter"></span>
+<button class="small-btn" onclick="nextCard()">Next →</button>
+</div>
+<small class="hint center">Tap the card or press Space to flip. Arrow keys move.</small>
+</div>
+</div>
+<!-- ===== AUTH ===== -->
+<div id="authModal" class="modal-backdrop" onclick="if(event.target===this) closeAuth()">
+<div class="auth-box" role="dialog" aria-label="Sign in or sign up">
+<div class="tool-head">
+<strong id="authTitle">Sign up</strong>
+<button class="x-btn" onclick="closeAuth()" aria-label="Close">✕</button>
+</div>
+<input id="authEmail" class="field" type="email" placeholder="Email" autocomplete="email" />
+<input id="authPass" class="field" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" />
+<div class="row">
+<button class="btn" id="authActionBtn" onclick="submitAuth()">Sign up</button>
+<button class="btn ghost" id="authSwitchBtn" onclick="toggleAuthMode()">I have an account</button>
+</div>
+<div id="authStatus"></div>
+<small class="hint">Signing in saves your stuff to your account so it shows up on any device.</small>
+</div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<!-- ===================== MAIN SCRIPT ===================== -->
+<script>
+// ================= SETTINGS (edit these) =================
+const AI_URL = 'https://ghayas-ai.YOURNAME.workers.dev'; // your Cloudflare Worker URL
+const CHAT_URL = 'https://www.chatbase.co/chatbot-iframe/lXH4cGl6aJtp_bEFqlEcc';
+const CAL_URL = 'https://calendar.google.com/calendar/embed?src=en.usa%23holiday%40group.v.calendar.google.com&ctz=America%2FNew_York';
+const TI84_URL = 'https://ti84calc.com/ti84calc';
+// ================= HELPERS =================
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+let toastTimer;
+function toast(msg) {
+const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+// ================= SAVED DATA (one object, synced to Firebase when signed in) =================
+function defaults() {
+return {
+v: 2, updatedAt: 0, owner: null,
+tasks: [], assignments: [], notes: [], currentNote: null, goals: [], gpa: [], schedule: [],
+pomo: { focus: 25, short: 5, long: 15 },
+stats: { points: 0, streak: 0, best: 0, last: '', days: {}, count: { pomo: 0, quiz: 0, perfect: 0, decks: 0, assign: 0 }, badges: [] }
+};
+}
+function normalize(o) {
+const d = defaults(); o = o || {};
+const arr = (x) => Array.isArray(x) ? x.filter(Boolean) : (x && typeof x === 'object' ? Object.values(x).filter(Boolean) : []);
+const st = o.stats || {};
+return {
+...d, ...o,
+tasks: arr(o.tasks), assignments: arr(o.assignments), notes: arr(o.notes), goals: arr(o.goals), gpa: arr(o.gpa),
+schedule: arr(o.schedule).map(c => ({ ...c, days: arr(c.days).map(Number) })),
+pomo: { ...d.pomo, ...(o.pomo || {}) },
+stats: { ...d.stats, ...st, days: { ...(st.days || {}) }, count: { ...d.stats.count, ...(st.count || {}) }, badges: arr(st.badges) }
+};
+}
+let S = normalize(lsGet('ghayas_v2', null));
+// bring over to-dos from the older version
+const oldTasks = lsGet('ghayas_tasks', null);
+if (Array.isArray(oldTasks) && oldTasks.length && !S.tasks.length) {
+S.tasks = oldTasks.map(t => ({ id: uid(), text: String(t), done: false }));
+lsSet('ghayas_v2', S);
+}
+try { localStorage.removeItem('ghayas_tasks'); } catch {}
+let cloudTimer = null;
+function save() {
+S.updatedAt = Date.now();
+lsSet('ghayas_v2', S);
+clearTimeout(cloudTimer);
+cloudTimer = setTimeout(() => { if (window.cloudSave) window.cloudSave(JSON.parse(JSON.stringify(S))); }, 1500);
+}
+// called by the Firebase part after sign-in
+window.applyCloud = (data, userId) => {
+const differentUser = S.owner && S.owner !== userId;
+if (differentUser) {
+S = normalize(data || {}); S.owner = userId;
+lsSet('ghayas_v2', S); renderAll();
+if (!data) save();
+toast('☁️ Loaded your account');
+return;
+}
+S.owner = userId;
+if (!data) { save(); return; }
+if ((data.updatedAt || 0) > (S.updatedAt || 0)) {
+S = normalize(data); S.owner = userId;
+lsSet('ghayas_v2', S); renderAll(); toast('☁️ Synced from your account');
+} else {
+save();
+}
+};
+// ================= VIEWS (Chat, AI Tutor, Calendar, TI-84) =================
+const VIEWS = { chat: { el: '#chatView' }, tutor: { el: '#tutorView', flex: true }, cal: { el: '#calView', src: CAL_URL }, ti84: { el: '#tiView', src: TI84_URL } };
+function showView(name) {
+Object.entries(VIEWS).forEach(([k, v]) => {
+const el = $(v.el), on = k === name;
+el.style.display = on ? (v.flex ? 'flex' : 'block') : 'none';
+if (on && v.src && !el.getAttribute('src')) el.setAttribute('src', v.src);
+});
+$$('.tab').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+if (name === 'tutor') { renderTutor(); $('#tutorInput').focus(); }
+}
+// ================= SIDEBAR & TOOLS =================
+function toggleSidebar(force) {
+const sb = $('#sidebar');
+typeof force === 'boolean' ? sb.classList.toggle('open', force) : sb.classList.toggle('open');
+}
+const ON_OPEN = { progress: () => renderStats(), wordcount: () => countWords(), notes: () => renderNotes(), schedule: () => renderSchedule(), assign: () => renderAssignments() };
+function openTool(id) {
+$$('.tool').forEach(t => t.classList.remove('show'));
+document.getElementById(id).classList.add('show');
+toggleSidebar(false);
+if (ON_OPEN[id]) ON_OPEN[id]();
+}
+function closeTool(id) { document.getElementById(id).classList.remove('show'); }
+// ================= POINTS, STREAK, BADGES =================
+const BADGES = [
+{ id: 'first', icon: '🌱', name: 'First steps', desc: 'Earn your first points', test: s => s.points > 0 },
+{ id: 'pts100', icon: '⭐', name: 'Century', desc: '100 points', test: s => s.points >= 100 },
+{ id: 'pts500', icon: '🌟', name: 'Superstar', desc: '500 points', test: s => s.points >= 500 },
+{ id: 'str3', icon: '🔥', name: 'On fire', desc: '3-day streak', test: s => s.best >= 3 },
+{ id: 'str7', icon: '⚡', name: 'Week warrior', desc: '7-day streak', test: s => s.best >= 7 },
+{ id: 'str30', icon: '👑', name: 'Unstoppable', desc: '30-day streak', test: s => s.best >= 30 },
+{ id: 'pomo10', icon: '🍅', name: 'Focus master', desc: '10 focus sessions', test: s => s.count.pomo >= 10 },
+{ id: 'quiz5', icon: '🧠', name: 'Quiz whiz', desc: 'Finish 5 quizzes', test: s => s.count.quiz >= 5 },
+{ id: 'perfect', icon: '💯', name: 'Perfect score', desc: '100% on a quiz', test: s => s.count.perfect >= 1 },
+{ id: 'deck5', icon: '🃏', name: 'Card shark', desc: 'Study 5 decks', test: s => s.count.decks >= 5 },
+{ id: 'assign10', icon: '📚', name: 'On top of it', desc: 'Finish 10 assignments', test: s => s.count.assign >= 10 }
+];
+function dayKey(d = new Date()) {
+return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function yesterdayKey() { const d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); }
+function liveStreak() { const s = S.stats; return (s.last === dayKey() || s.last === yesterdayKey()) ? s.streak : 0; }
+function markStudied() {
+const s = S.stats, today = dayKey();
+if (s.last === today) return;
+s.streak = s.last === yesterdayKey() ? s.streak + 1 : 1;
+s.best = Math.max(s.best, s.streak);
+s.last = today; s.days[today] = true;
+const keys = Object.keys(s.days).sort();
+keys.slice(0, Math.max(0, keys.length - 60)).forEach(k => delete s.days[k]);
+}
+function checkBadges() {
+const got = [];
+BADGES.forEach(b => { if (!S.stats.badges.includes(b.id) && b.test(S.stats)) { S.stats.badges.push(b.id); got.push(b); } });
+return got;
+}
+function award(pts, why) {
+S.stats.points += pts;
+markStudied();
+const newBadges = checkBadges();
+save(); renderStats();
+toast(`+${pts} ⭐ ${why}`);
+newBadges.forEach((b, i) => setTimeout(() => toast(`🏅 New badge: ${b.icon} ${b.name}`), 2800 * (i + 1)));
+}
+function renderStats() {
+const st = liveStreak(), s = S.stats;
+$('#statsChip').textContent = `🔥 ${st} ⭐ ${s.points}`;
+$('#pStreak').textContent = st; $('#pBest').textContent = s.best; $('#pPoints').textContent = s.points;
+$('#pToday').textContent = s.last === dayKey() ? '✅ You studied today. Nice!' : 'Do any study activity today to keep your streak going.';
+let dots = '';
+for (let i = 13; i >= 0; i--) {
+const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d);
+dots += `<div class="dot ${s.days[k] ? 'on' : ''} ${i === 0 ? 'today' : ''}" title="${k}"></div>`;
+}
+$('#pDays').innerHTML = dots;
+$('#pBadges').innerHTML = BADGES.map(b => `<div class="badge ${s.badges.includes(b.id) ? '' : 'locked'}" title="${esc(b.desc)}"><span class="ic">${b.icon}</span><strong>${esc(b.name)}</strong><br>${esc(b.desc)}</div>`).join('');
+}
+// ================= TO-DO =================
+function renderTasks() {
+$('#taskList').innerHTML = S.tasks.map(t => `
+<li class="item ${t.done ? 'done' : ''}">
+<input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTask('${t.id}')" aria-label="Done">
+<span class="item-title">${esc(t.text)}</span>
+<button class="del" onclick="delTask('${t.id}')" aria-label="Delete">✕</button>
+</li>`).join('') || '<li class="empty">No tasks yet. Add one above.</li>';
+}
+function addTask() {
+const v = $('#taskInput').value.trim(); if (!v) return;
+S.tasks.push({ id: uid(), text: v, done: false }); $('#taskInput').value = '';
+save(); renderTasks();
+}
+function toggleTask(id) {
+const t = S.tasks.find(x => x.id === id); if (!t) return;
+t.done = !t.done; save(); renderTasks();
+if (t.done && !t.awarded) { t.awarded = true; award(1, 'Task done'); }
+}
+function delTask(id) { S.tasks = S.tasks.filter(x => x.id !== id); save(); renderTasks(); }
+function clearTasks() { if (S.tasks.length && confirm('Clear all tasks?')) { S.tasks = []; save(); renderTasks(); } }
+// ================= ASSIGNMENTS =================
+let showDoneAssign = false;
+function dayDiff(dateStr) {
+if (!dateStr) return null;
+const [y, m, d] = dateStr.split('-').map(Number);
+const due = new Date(y, m - 1, d), now = new Date(); now.setHours(0, 0, 0, 0);
+return Math.round((due - now) / 864e5);
+}
+function dueLabel(a) {
+if (a.done) return { t: 'Done ✓', c: 'ok' };
+const n = dayDiff(a.due);
+if (n === null) return { t: 'No due date', c: '' };
+if (n < 0) return { t: `Overdue by ${-n} day${n === -1 ? '' : 's'}`, c: 'over' };
+if (n === 0) return { t: 'Due today', c: 'today' };
+if (n === 1) return { t: 'Due tomorrow', c: 'soon' };
+return { t: `Due in ${n} days`, c: n <= 3 ? 'soon' : '' };
+}
+function addAssignment() {
+const title = $('#asTitle').value.trim();
+if (!title) { $('#asTitle').focus(); return; }
+S.assignments.push({ id: uid(), title, cls: $('#asClass').value.trim(), due: $('#asDue').value, done: false });
+$('#asTitle').value = ''; $('#asDue').value = '';
+save(); renderAssignments();
+}
+function renderAssignments() {
+const key = (a) => a.due || '9999-12-31';
+const list = S.assignments.filter(a => showDoneAssign || !a.done)
+.sort((a, b) => (a.done - b.done) || key(a).localeCompare(key(b)));
+$('#asList').innerHTML = list.map(a => {
+const l = dueLabel(a);
+return `<li class="item ${a.done ? 'done' : ''}">
+<input type="checkbox" ${a.done ? 'checked' : ''} onchange="toggleAssignment('${a.id}')" aria-label="Done">
+<span class="item-title">${esc(a.title)}<span class="meta">${a.cls ? esc(a.cls) + ' • ' : ''}<span class="due ${l.c}">${l.t}</span></span></span>
+<button class="del" onclick="delAssignment('${a.id}')" aria-label="Delete">✕</button>
+</li>`;
+}).join('') || `<li class="empty">${S.assignments.length ? 'All done! 🎉' : 'No assignments yet. Add one above.'}</li>`;
+const open = S.assignments.filter(a => !a.done);
+const over = open.filter(a => (dayDiff(a.due) ?? 1) < 0).length;
+$('#asSummary').textContent = `${open.length} to do${over ? `, ${over} overdue` : ''}`;
+}
+function toggleAssignment(id) {
+const a = S.assignments.find(x => x.id === id); if (!a) return;
+a.done = !a.done; save(); renderAssignments();
+if (a.done && !a.awarded) { a.awarded = true; S.stats.count.assign++; award(5, 'Assignment done'); }
+}
+function delAssignment(id) { S.assignments = S.assignments.filter(x => x.id !== id); save(); renderAssignments(); }
+// ================= CLASS SCHEDULE =================
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+function fmtTime(t) {
+if (!t) return '';
+const [h, m] = t.split(':').map(Number);
+return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+function schedTab(which) {
+$('#schedManual').hidden = which !== 'manual';
+$('#schedUpload').hidden = which !== 'upload';
+$('#segManual').classList.toggle('active', which === 'manual');
+$('#segUpload').classList.toggle('active', which === 'upload');
+}
+function addClass() {
+const name = $('#scName').value.trim();
+const days = [...$$('#scDays input:checked')].map(i => Number(i.value));
+const start = $('#scStart').value, end = $('#scEnd').value;
+if (!name || !days.length || !start) { $('#scMsg').textContent = 'Add a class name, a start time, and at least one day.'; return; }
+if (end && end <= start) { $('#scMsg').textContent = 'End time has to be after the start time.'; return; }
+S.schedule.push({ id: uid(), name, room: $('#scRoom').value.trim(), start, end, days });
+$('#scName').value = ''; $('#scRoom').value = ''; $('#scMsg').textContent = 'Added ✓';
+save(); renderSchedule();
+}
+function delClass(id) { S.schedule = S.schedule.filter(c => c.id !== id); save(); renderSchedule(); }
+function renderSchedule() {
+const now = new Date(), today = now.getDay();
+const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+let html = '';
+DAY_ORDER.forEach(d => {
+const classes = S.schedule.filter(c => c.days.includes(d)).sort((a, b) => a.start.localeCompare(b.start));
+if (!classes.length) return;
+html += `<div class="sched-day ${d === today ? 'today' : ''}"><h4>${DAY_NAMES[d]}${d === today ? ' (today)' : ''}</h4>` +
+classes.map(c => {
+const isNow = d === today && c.start <= hhmm && (!c.end || hhmm < c.end);
+return `<div class="item ${isNow ? 'now' : ''}">
+<span class="item-title">${esc(c.name)}${isNow ? ' 🟢' : ''}<span class="meta">${fmtTime(c.start)}${c.end ? ' to ' + fmtTime(c.end) : ''}${c.room ? ' • Room ' + esc(c.room) : ''}</span></span>
+<button class="del" onclick="delClass('${c.id}')" aria-label="Delete class">✕</button>
+</div>`;
+}).join('') + '</div>';
+});
+$('#scList').innerHTML = html || '<p class="empty" style="margin-top:12px;">No classes yet. Add your first one above.</p>';
+}
+function handleScheduleFile(input) {
+const file = input.files[0]; if (!file) return;
+const ok = file.type.startsWith('image/') || file.type === 'application/pdf';
+if (!ok) { $('#schedFileMsg').textContent = 'Please pick an image or a PDF.'; return; }
+const reader = new FileReader();
+reader.onload = () => {
+const f = { type: file.type, name: file.name, data: reader.result };
+const saved = file.size <= 4 * 1024 * 1024 && lsSet('ghayas_schedule_file', f);
+showScheduleFile(f);
+$('#schedFileMsg').textContent = saved ? `Saved on this device ✓ (${file.name})` : 'Too big to save, so it will only show until you close the page. Try a smaller file or a screenshot.';
+};
+reader.readAsDataURL(file);
+}
+let schedObjectUrl = null;
+function showScheduleFile(f) {
+const view = $('#schedFileView');
+if (schedObjectUrl) { URL.revokeObjectURL(schedObjectUrl); schedObjectUrl = null; }
+if (f.type.startsWith('image/')) {
+view.innerHTML = `<img src="${f.data}" alt="My class schedule">`;
+} else {
+fetch(f.data).then(r => r.blob()).then(b => {
+schedObjectUrl = URL.createObjectURL(b);
+view.innerHTML = `<iframe src="${schedObjectUrl}" title="My class schedule"></iframe>`;
+});
+}
+$('#schedFileRemove').hidden = false;
+}
+function removeScheduleFile() {
+try { localStorage.removeItem('ghayas_schedule_file'); } catch {}
+$('#schedFileView').innerHTML = ''; $('#scFile').value = ''; $('#schedFileRemove').hidden = true;
+$('#schedFileMsg').textContent = 'Removed. Upload a new one anytime.';
+}
+// ================= POMODORO =================
+const pomo = { mode: 'focus', remaining: 0, endAt: 0, running: false, iv: null, cycle: 0 };
+const pomoDur = (m) => (m === 'focus' ? S.pomo.focus : m === 'short' ? S.pomo.short : S.pomo.long) * 60;
+const mmss = (sec) => String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+function pomoRender() {
+$('#pomoTime').textContent = mmss(pomo.remaining);
+$$('#pomo .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === pomo.mode));
+$('#pomoStartBtn').textContent = pomo.running ? 'Pause' : 'Start';
+$('#pomoInfo').textContent = (pomo.mode === 'focus' ? 'Time to focus 💪' : 'Take a break ☕') + ` • ${pomo.cycle} done this sitting`;
+document.title = pomo.running ? `${mmss(pomo.remaining)} ${pomo.mode === 'focus' ? 'Focus' : 'Break'} | GHAYAS` : 'GHAYAS AI Chatbot';
+}
+function pomoTick() {
+pomo.remaining = Math.max(0, Math.round((pomo.endAt - Date.now()) / 1000));
+pomoRender();
+if (pomo.remaining <= 0) pomoComplete(false);
+}
+function pomoToggle() {
+if (pomo.running) { pomoPause(); return; }
+if (pomo.remaining <= 0) pomo.remaining = pomoDur(pomo.mode);
+pomo.endAt = Date.now() + pomo.remaining * 1000; pomo.running = true;
+pomo.iv = setInterval(pomoTick, 250); pomoRender();
+}
+function pomoPause() { clearInterval(pomo.iv); pomo.running = false; pomoRender(); }
+function pomoReset() { pomoPause(); pomo.remaining = pomoDur(pomo.mode); pomoRender(); }
+function pomoSetMode(m) { pomoPause(); pomo.mode = m; pomo.remaining = pomoDur(m); pomoRender(); }
+function pomoSkip() { pomoComplete(true); }
+function pomoComplete(skipped) {
+pomoPause();
+if (pomo.mode === 'focus') {
+if (!skipped) { playBeep(); pomo.cycle++; S.stats.count.pomo++; award(10, 'Focus session done'); }
+pomo.mode = (pomo.cycle > 0 && pomo.cycle % 4 === 0) ? 'long' : 'short';
+} else {
+if (!skipped) { playBeep(); toast('Break over. Back to it! 💪'); }
+pomo.mode = 'focus';
+}
+pomo.remaining = pomoDur(pomo.mode); pomoRender();
+}
+function pomoSettings() {
+const clamp = (v, max, d) => Math.min(max, Math.max(1, parseInt(v) || d));
+S.pomo.focus = clamp($('#pfFocus').value, 180, 25);
+S.pomo.short = clamp($('#pfShort').value, 60, 5);
+S.pomo.long = clamp($('#pfLong').value, 60, 15);
+save(); fillPomoSettings();
+if (!pomo.running) { pomo.remaining = pomoDur(pomo.mode); pomoRender(); }
+}
+function fillPomoSettings() { $('#pfFocus').value = S.pomo.focus; $('#pfShort').value = S.pomo.short; $('#pfLong').value = S.pomo.long; }
+// ================= TIMER =================
+let timerInterval = null, timerRemaining = 0;
+function updateTimerDisplay() { $('#timerDisplay').textContent = mmss(timerRemaining); }
+function startTimer() {
+if (timerInterval) return;
+if (timerRemaining <= 0) {
+const m = parseInt($('#timerMin').value) || 0, s = parseInt($('#timerSec').value) || 0;
+timerRemaining = m * 60 + s;
+if (timerRemaining <= 0) { $('#timerDisplay').textContent = 'Enter a time'; return; }
+}
+updateTimerDisplay();
+timerInterval = setInterval(() => {
+timerRemaining--;
+if (timerRemaining <= 0) { pauseTimer(); timerRemaining = 0; playBeep(); $('#timerDisplay').textContent = "⏰ Time's up!"; }
+else updateTimerDisplay();
+}, 1000);
+}
+function pauseTimer() { clearInterval(timerInterval); timerInterval = null; }
+function resetTimer() { pauseTimer(); timerRemaining = 0; $('#timerMin').value = ''; $('#timerSec').value = ''; updateTimerDisplay(); }
+function playBeep() {
+try {
+const ctx = new (window.AudioContext || window.webkitAudioContext)();
+[0, 0.4, 0.8].forEach(t => {
+const o = ctx.createOscillator(), g = ctx.createGain();
+o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+g.gain.setValueAtTime(0.2, ctx.currentTime + t);
+g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.3);
+o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.3);
+});
+} catch (e) { console.warn('Audio not available', e); }
+}
+// ================= GOALS =================
+function addGoal() {
+const v = $('#goalInput').value.trim(); if (!v) return;
+S.goals.push({ id: uid(), text: v, done: false }); $('#goalInput').value = '';
+save(); renderGoals();
+}
+function toggleGoal(id) {
+const g = S.goals.find(x => x.id === id); if (!g) return;
+g.done = !g.done; save(); renderGoals();
+if (g.done && !g.awarded) { g.awarded = true; award(3, 'Goal reached'); }
+}
+function delGoal(id) { S.goals = S.goals.filter(x => x.id !== id); save(); renderGoals(); }
+function clearDoneGoals() { S.goals = S.goals.filter(g => !g.done); save(); renderGoals(); }
+function renderGoals() {
+$('#goalList').innerHTML = S.goals.map(g => `
+<li class="item ${g.done ? 'done' : ''}">
+<input type="checkbox" ${g.done ? 'checked' : ''} onchange="toggleGoal('${g.id}')" aria-label="Done">
+<span class="item-title">${esc(g.text)}</span>
+<button class="del" onclick="delGoal('${g.id}')" aria-label="Delete">✕</button>
+</li>`).join('') || '<li class="empty">Set a goal for this week.</li>';
+const done = S.goals.filter(g => g.done).length, total = S.goals.length;
+$('#goalBar').style.width = total ? (done / total * 100) + '%' : '0';
+$('#goalText').textContent = total ? `${done} of ${total} done${done === total ? ' 🎉' : ''}` : '';
+}
+// ================= NOTES =================
+function ensureNote() {
+if (!S.notes.length) { const n = { id: uid(), title: 'My first note', body: '', updated: Date.now() }; S.notes.push(n); S.currentNote = n.id; }
+if (!S.notes.find(n => n.id === S.currentNote)) S.currentNote = S.notes[0].id;
+}
+const curNote = () => { ensureNote(); return S.notes.find(n => n.id === S.currentNote); };
+function refreshNoteOptions() {
+$('#noteSelect').innerHTML = [...S.notes].sort((a, b) => (b.updated || 0) - (a.updated || 0))
+.map(n => `<option value="${n.id}" ${n.id === S.currentNote ? 'selected' : ''}>${esc(n.title || 'Untitled')}</option>`).join('');
+}
+function renderNotes() {
+const n = curNote(); refreshNoteOptions();
+$('#noteTitle').value = n.title || ''; $('#noteBody').value = n.body || '';
+}
+function selectNote(id) { S.currentNote = id; save(); renderNotes(); }
+function newNote() {
+const n = { id: uid(), title: 'Untitled', body: '', updated: Date.now() };
+S.notes.push(n); S.currentNote = n.id; save(); renderNotes(); $('#noteTitle').select();
+}
+function deleteNote() {
+if (!confirm('Delete this note?')) return;
+S.notes = S.notes.filter(n => n.id !== S.currentNote); S.currentNote = null;
+ensureNote(); save(); renderNotes();
+}
+let noteTimer;
+function noteInput() {
+const n = curNote();
+n.title = $('#noteTitle').value; n.body = $('#noteBody').value; n.updated = Date.now();
+$('#noteSaved').textContent = 'Saving...';
+clearTimeout(noteTimer);
+noteTimer = setTimeout(() => { save(); refreshNoteOptions(); $('#noteSaved').textContent = 'Saved ✓'; }, 600);
+}
+function downloadNote() {
+const n = curNote();
+const blob = new Blob([`${n.title || 'Untitled'}\n\n${n.body || ''}`], { type: 'text/plain' });
+const a = document.createElement('a');
+a.href = URL.createObjectURL(blob);
+a.download = (n.title || 'note').replace(/[^\w- ]+/g, '').trim().slice(0, 50) + '.txt';
+a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function noteToAI(mode) {
+const body = curNote().body.trim();
+if (!body) { $('#noteSaved').textContent = 'Write something in the note first.'; return; }
+openAI(mode, body); runAI();
+}
+// ================= WORD COUNTER =================
+function countWords() {
+const t = $('#wcInput').value;
+const words = (t.trim().match(/\S+/g) || []).length;
+const sentences = t.trim() ? ((t.match(/[^.!?]+[.!?]+/g) || []).length || 1) : 0;
+const paragraphs = t.split(/\n\s*\n/).filter(p => p.trim()).length;
+const read = words ? Math.max(1, Math.round(words / 200)) : 0;
+const speak = words ? Math.max(1, Math.round(words / 130)) : 0;
+const stats = [
+[words, 'words'], [t.length, 'characters'], [t.replace(/\s/g, '').length, 'no spaces'],
+[sentences, 'sentences'], [paragraphs, 'paragraphs'], [`${read} min`, 'to read'], [`${speak} min`, 'to say out loud']
+];
+$('#wcStats').innerHTML = stats.map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
+}
+// ================= GPA =================
+const GRADES = { 'A+': 4, 'A': 4, 'A-': 3.7, 'B+': 3.3, 'B': 3, 'B-': 2.7, 'C+': 2.3, 'C': 2, 'C-': 1.7, 'D+': 1.3, 'D': 1, 'D-': 0.7, 'F': 0 };
+const LEVELS = { reg: ['Regular', 0], hon: ['Honors', 0.5], ap: ['AP/IB', 1] };
+function addGpaRow() { S.gpa.push({ id: uid(), name: '', grade: 'A', credits: 1, level: 'reg' }); save(); renderGPA(); }
+function delGpaRow(id) { S.gpa = S.gpa.filter(r => r.id !== id); save(); renderGPA(); }
+function updateGpa(id, field, value) {
+const r = S.gpa.find(x => x.id === id); if (!r) return;
+r[field] = field === 'credits' ? Math.max(0, parseFloat(value) || 0) : value;
+save(); calcGPA();
+}
+function renderGPA() {
+if (!S.gpa.length) { S.gpa.push({ id: uid(), name: '', grade: 'A', credits: 1, level: 'reg' }); }
+$('#gpaRows').innerHTML = S.gpa.map(r => `
+<div class="gpa-row">
+<input class="field sm" placeholder="Class name" value="${esc(r.name)}" oninput="updateGpa('${r.id}','name',this.value)" aria-label="Class name">
+<select class="field sm" onchange="updateGpa('${r.id}','grade',this.value)" aria-label="Grade">
+${Object.keys(GRADES).map(g => `<option ${g === r.grade ? 'selected' : ''}>${g}</option>`).join('')}
+</select>
+<input class="field sm" type="number" min="0" step="0.5" value="${r.credits}" oninput="updateGpa('${r.id}','credits',this.value)" aria-label="Credits">
+<select class="field sm" onchange="updateGpa('${r.id}','level',this.value)" aria-label="Level">
+${Object.entries(LEVELS).map(([k, [n]]) => `<option value="${k}" ${k === r.level ? 'selected' : ''}>${n}</option>`).join('')}
+</select>
+<button class="del" onclick="delGpaRow('${r.id}')" aria-label="Remove class">✕</button>
+</div>`).join('');
+calcGPA();
+}
+function calcGPA() {
+let credits = 0, unw = 0, wtd = 0;
+S.gpa.forEach(r => {
+const pts = GRADES[r.grade] ?? 0, c = r.credits || 0;
+const boost = pts > 0 ? (LEVELS[r.level] || LEVELS.reg)[1] : 0;
+credits += c; unw += pts * c; wtd += (pts + boost) * c;
+});
+const f = (x) => credits ? (x / credits).toFixed(2) : '0.00';
+$('#gpaResult').innerHTML = `<div class="stat"><b>${f(unw)}</b><span>unweighted</span></div><div class="stat"><b>${f(wtd)}</b><span>weighted</span></div><div class="stat"><b>${credits}</b><span>credits</span></div>`;
+}
+// ================= UNIT CONVERTER =================
+const UNITS = {
+length: { Meter: 1, Kilometer: 1000, Centimeter: 0.01, Millimeter: 0.001, Inch: 0.0254, Foot: 0.3048, Yard: 0.9144, Mile: 1609.344 },
+weight: { Kilogram: 1, Gram: 0.001, Pound: 0.45359237, Ounce: 0.028349523 },
+volume: { Liter: 1, Milliliter: 0.001, 'Gallon (US)': 3.78541, 'Cup (US)': 0.236588, 'Cubic Meter': 1000 },
+temperature: { Celsius: 'C', Fahrenheit: 'F', Kelvin: 'K' }
+};
+function populateUnits() {
+const cat = $('#unitCategory').value, from = $('#unitFrom'), to = $('#unitTo');
+from.innerHTML = ''; to.innerHTML = '';
+Object.keys(UNITS[cat]).forEach(k => { from.add(new Option(k, k)); to.add(new Option(k, k)); });
+if (to.options.length > 1) to.selectedIndex = 1;
+$('#unitResult').textContent = '';
+}
+const toCelsius = (v, u) => u === 'Celsius' ? v : u === 'Fahrenheit' ? (v - 32) * 5 / 9 : v - 273.15;
+const fromCelsius = (c, u) => u === 'Celsius' ? c : u === 'Fahrenheit' ? c * 9 / 5 + 32 : c + 273.15;
+function convertUnits() {
+const cat = $('#unitCategory').value, v = parseFloat($('#unitValue').value);
+if (isNaN(v)) { $('#unitResult').textContent = 'Enter a number.'; return; }
+const f = $('#unitFrom').value, t = $('#unitTo').value;
+const res = cat === 'temperature' ? fromCelsius(toCelsius(v, f), t) : v * UNITS[cat][f] / UNITS[cat][t];
+$('#unitResult').textContent = `${v} ${f} = ${parseFloat(res.toFixed(4))} ${t}`;
+}
+// ================= CITATIONS =================
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MLA_MON = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
+function generateCitation() {
+const first = $('#citeFirst').value.trim(), last = $('#citeLast').value.trim();
+const title = $('#citeTitle').value.trim(), site = $('#citeSite').value.trim();
+const url = $('#citeUrl').value.trim(), dateStr = $('#citeDate').value;
+if (!title || !url) { $('#mlaCitation').textContent = 'Add at least a title and URL.'; $('#apaCitation').textContent = ''; $('#chiCitation').textContent = ''; return; }
+let y = '', m = -1, d = '';
+if (dateStr) { const p = dateStr.split('-'); y = p[0]; m = parseInt(p[1]) - 1; d = parseInt(p[2]); }
+const now = new Date();
+const accessed = `${now.getDate()} ${MLA_MON[now.getMonth()]} ${now.getFullYear()}`;
+const T = esc(title), Si = esc(site), U = esc(url);
+const mlaAuth = last ? `${esc(last)}${first ? ', ' + esc(first) : ''}. ` : '';
+const mlaDate = y ? `${d} ${MLA_MON[m]} ${y}, ` : '';
+$('#mlaCitation').innerHTML = `${mlaAuth}"${T}." ${Si ? `<i>${Si}</i>, ` : ''}${mlaDate}${U}. Accessed ${accessed}.`;
+const apaAuth = last ? `${esc(last)}${first ? ', ' + esc(first[0]) + '.' : ''}` : '';
+const apaDate = y ? `(${y}, ${MONTHS[m]} ${d})` : '(n.d.)';
+$('#apaCitation').innerHTML = apaAuth
+? `${apaAuth} ${apaDate}. <i>${T}</i>. ${Si ? Si + '. ' : ''}${U}`
+: `<i>${T}</i>. ${apaDate}. ${Si ? Si + '. ' : ''}${U}`;
+const chiAuth = last ? `${esc(last)}${first ? ', ' + esc(first) : ''}. ` : '';
+const chiDate = y ? `${MONTHS[m]} ${d}, ${y}. ` : '';
+$('#chiCitation').innerHTML = `${chiAuth}"${T}." ${Si ? Si + '. ' : ''}${chiDate}${U}.`;
+}
+// ================= SPEECH TO TEXT =================
+let dictRec = null, finalText = '';
+function startSpeech() {
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) { $('#speechHint').textContent = "This browser doesn't support dictation. Try Chrome or Edge."; return; }
+if (dictRec) return;
+finalText = $('#speechOutput').value ? $('#speechOutput').value.trim() + ' ' : '';
+dictRec = new SR(); dictRec.continuous = true; dictRec.interimResults = true; dictRec.lang = 'en-US';
+dictRec.onresult = (e) => {
+let interim = '';
+for (let i = e.resultIndex; i < e.results.length; i++) {
+if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' ';
+else interim += e.results[i][0].transcript;
+}
+$('#speechOutput').value = finalText + interim;
+};
+dictRec.onerror = (e) => { $('#speechHint').textContent = 'Mic error: ' + e.error; };
+dictRec.onend = () => { dictRec = null; $('#speechHint').textContent = 'Stopped.'; };
+dictRec.start(); $('#speechHint').textContent = '🎙 Listening...';
+}
+function stopSpeech() { if (dictRec) dictRec.stop(); }
+// ================= TEXT TO SPEECH =================
+function populateVoices() {
+const sel = $('#voiceSelect'), current = sel.value; sel.innerHTML = '';
+speechSynthesis.getVoices().forEach(v => sel.add(new Option(`${v.name} (${v.lang})`, v.name)));
+if (current) sel.value = current;
+}
+if ('speechSynthesis' in window) { speechSynthesis.onvoiceschanged = populateVoices; populateVoices(); }
+function speakTTS() {
+const txt = $('#ttsInput').value.trim(); if (!txt) return;
+speechSynthesis.cancel();
+const u = new SpeechSynthesisUtterance(txt);
+u.rate = parseFloat($('#ttsRate').value) || 1;
+const v = speechSynthesis.getVoices().find(x => x.name === $('#voiceSelect').value);
+if (v) u.voice = v;
+speechSynthesis.speak(u);
+}
+// ================= FLASHCARDS =================
+let flashCards = [], currentIndex = 0, deckAwarded = false;
+function parseCards() {
+flashCards = $('#flashInput').value.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
+const i = line.indexOf(':'); if (i < 1) return null;
+return { q: line.slice(0, i).trim(), a: line.slice(i + 1).trim() };
+}).filter(c => c && c.a);
+$('#flashHint').textContent = flashCards.length ? '' : 'Add at least one line like "Question: Answer".';
+return flashCards.length > 0;
+}
+function renderCard() {
+const area = $('#stackArea'); area.innerHTML = '';
+const left = flashCards.length - currentIndex - 1;
+if (left >= 2) area.insertAdjacentHTML('beforeend', '<div class="ghost-card g2"></div>');
+if (left >= 1) area.insertAdjacentHTML('beforeend', '<div class="ghost-card g1"></div>');
+const card = document.createElement('div'); card.className = 'flip-card'; card.id = 'topCard';
+const inner = document.createElement('div'); inner.className = 'card-inner';
+const front = document.createElement('div'); front.className = 'face front'; front.textContent = flashCards[currentIndex].q;
+const back = document.createElement('div'); back.className = 'face back'; back.textContent = flashCards[currentIndex].a;
+inner.append(front, back); card.appendChild(inner); card.onclick = flipTop;
+area.appendChild(card);
+$('#cardCounter').textContent = `${currentIndex + 1} / ${flashCards.length}`;
+if (currentIndex === flashCards.length - 1 && flashCards.length >= 3 && !deckAwarded) {
+deckAwarded = true; S.stats.count.decks++; award(5, 'Deck finished');
+}
+}
+function openFlashStack() {
+if (!parseCards()) { openTool('flash'); return; }
+currentIndex = 0; deckAwarded = false; renderCard(); $('#stackBackdrop').classList.add('show');
+}
+function flipTop() { const c = $('#topCard'); if (c) c.classList.toggle('flipped'); }
+function nextCard() { if (currentIndex < flashCards.length - 1) { currentIndex++; renderCard(); } }
+function prevCard() { if (currentIndex > 0) { currentIndex--; renderCard(); } }
+function closeFlashStack() { $('#stackBackdrop').classList.remove('show'); $('#stackArea').innerHTML = ''; }
+// ================= AI (Gemini through your Cloudflare Worker) =================
+const aiReady = () => AI_URL && !AI_URL.includes('YOURNAME');
+async function callAI(payload) {
+if (!aiReady()) throw new Error("AI isn't set up yet. Put your Cloudflare Worker URL into AI_URL at the top of the main script.");
+let r;
+try {
+r = await fetch(AI_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+} catch { throw new Error("Can't reach the AI. Check AI_URL here and ALLOWED_ORIGINS in the worker."); }
+const data = await r.json().catch(() => ({}));
+if (!r.ok) throw new Error(data.error || 'Something went wrong.');
+return data.text;
+}
+const parseJSON = (text) => JSON.parse(String(text).replace(/```json|```/g, '').trim());
+const AI_HINTS = {
+flashcards: 'Paste your notes or type a topic (like "photosynthesis")',
+summarize: 'Paste the reading you want summarized',
+explain: 'Type the problem or idea you are stuck on',
+essay: 'Paste your essay or paragraph for feedback'
+};
+function setAIPlaceholder() { $('#aiInput').placeholder = AI_HINTS[$('#aiTool').value]; }
+function openAI(mode, text) {
+$('#aiTool').value = mode; setAIPlaceholder();
+if (text !== undefined) $('#aiInput').value = text;
+$('#aiOutput').textContent = '';
+openTool('ai'); $('#aiInput').focus();
+}
+async function runAI() {
+const tool = $('#aiTool').value, input = $('#aiInput').value.trim();
+const out = $('#aiOutput'), btn = $('#aiBtn');
+if (!input) { out.textContent = 'Type or paste something first.'; return; }
+btn.disabled = true; btn.textContent = 'Thinking...'; out.textContent = '';
+try {
+const text = await callAI({ tool, input });
+if (tool === 'flashcards') {
+let cards;
+try { cards = parseJSON(text); } catch { throw new Error("Couldn't read the cards. Try again."); }
+cards = (Array.isArray(cards) ? cards : []).filter(c => c && c.q && c.a);
+if (!cards.length) throw new Error('No cards came back. Try adding more notes.');
+$('#flashInput').value = cards.map(c => `${String(c.q).replace(/:/g, ' -').replace(/\n/g, ' ')}: ${String(c.a).replace(/\n/g, ' ')}`).join('\n');
+out.textContent = `Made ${cards.length} cards ✅ They're saved in "My flashcards" too.`;
+closeTool('ai'); openFlashStack();
+} else {
+out.textContent = text;
+}
+} catch (e) {
+out.textContent = '⚠️ ' + e.message;
+} finally {
+btn.disabled = false; btn.textContent = 'Go';
+}
+}
+function copyAI() {
+const t = $('#aiOutput').textContent; if (!t) return;
+navigator.clipboard.writeText(t).then(() => toast('Copied ✓')).catch(() => toast("Couldn't copy"));
+}
+// ================= QUIZ GENERATOR =================
+let quiz = null;
+async function generateQuiz() {
+const topic = $('#quizInput').value.trim();
+if (!topic) { $('#quizStatus').textContent = 'Type a topic or paste notes first.'; return; }
+const n = $('#quizCount').value, lvl = $('#quizLevel').value, btn = $('#quizBtn');
+btn.disabled = true; btn.textContent = 'Making your quiz...'; $('#quizStatus').textContent = '';
+try {
+const text = await callAI({ tool: 'quiz', input: `Topic or notes:\n${topic}\nNumber of questions: ${n}\nDifficulty: ${lvl}` });
+let qs;
+try { qs = parseJSON(text); } catch { throw new Error("Couldn't read the quiz. Try again."); }
+qs = (Array.isArray(qs) ? qs : []).map(q => ({
+q: String(q.q || ''), options: (Array.isArray(q.options) ? q.options : []).slice(0, 4).map(String),
+answer: Number(q.answer), why: String(q.why || '')
+})).filter(q => q.q && q.options.length >= 2 && Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length);
+if (!qs.length) throw new Error('No questions came back. Try a different topic.');
+quiz = { qs, i: 0, score: 0, answered: false, awarded: false };
+$('#quizSetup').hidden = true; $('#quizArea').hidden = false;
+renderQuizQ();
+} catch (e) {
+$('#quizStatus').textContent = '⚠️ ' + e.message;
+} finally {
+btn.disabled = false; btn.textContent = 'Make my quiz';
+}
+}
+function renderQuizQ() {
+const q = quiz.qs[quiz.i]; quiz.answered = false;
+$('#quizArea').innerHTML = `
+<div class="quiz-progress">Question ${quiz.i + 1} of ${quiz.qs.length} • Score: ${quiz.score}</div>
+<div class="bar"><div class="bar-fill" style="width:${quiz.i / quiz.qs.length * 100}%"></div></div>
+<div class="quiz-q">${esc(q.q)}</div>
+${q.options.map((o, j) => `<button class="opt" onclick="answerQuiz(${j})">${'ABCD'[j]}. ${esc(o)}</button>`).join('')}
+<div id="quizFeedback" class="quiz-feedback"></div>
+<button id="quizNext" class="btn" style="margin-top:10px;" hidden onclick="nextQuiz()">${quiz.i === quiz.qs.length - 1 ? 'See my score' : 'Next question'}</button>`;
+}
+function answerQuiz(j) {
+if (!quiz || quiz.answered) return;
+quiz.answered = true;
+const q = quiz.qs[quiz.i], right = j === q.answer;
+if (right) quiz.score++;
+$$('#quizArea .opt').forEach((b, k) => {
+b.disabled = true;
+if (k === q.answer) b.classList.add('right');
+if (k === j && !right) b.classList.add('wrong');
+});
+$('#quizFeedback').textContent = (right ? '✅ Correct! ' : '❌ Not quite. ') + q.why;
+$('#quizNext').hidden = false;
+}
+function nextQuiz() { quiz.i++; if (quiz.i >= quiz.qs.length) finishQuiz(); else renderQuizQ(); }
+function finishQuiz() {
+const n = quiz.qs.length, s = quiz.score, pct = Math.round(s / n * 100);
+const msg = pct === 100 ? 'Perfect! 💯' : pct >= 80 ? 'Great job! 🔥' : pct >= 60 ? 'Good work. Review the ones you missed.' : 'Keep practicing, you got this 💪';
+$('#quizArea').innerHTML = `
+<div class="score">${s} / ${n}</div>
+<p class="center">${pct}% • ${msg}</p>
+<div class="row" style="justify-content:center;">
+<button class="btn" onclick="retryQuiz()">Try again</button>
+<button class="btn ghost" onclick="newQuiz()">New quiz</button>
+</div>`;
+if (!quiz.awarded) {
+quiz.awarded = true; S.stats.count.quiz++; if (s === n) S.stats.count.perfect++;
+award(5 + s * 2, 'Quiz finished');
+}
+}
+function retryQuiz() { quiz.i = 0; quiz.score = 0; renderQuizQ(); }
+function newQuiz() { quiz = null; $('#quizArea').hidden = true; $('#quizArea').innerHTML = ''; $('#quizSetup').hidden = false; }
+// ================= AI TUTOR CHAT =================
+let tutorMsgs = [], tutorBusy = false;
+function renderTutor(typing) {
+const box = $('#tutorMsgs');
+box.innerHTML = `<div class="msg bot">Hi! I'm your AI tutor 👋 Ask me about any class. I'll help you understand it, not just hand you the answer.</div>` +
+tutorMsgs.map(m => `<div class="msg ${m.role === 'user' ? 'me' : 'bot'}${m.err ? ' err' : ''}">${esc(m.text)}</div>`).join('') +
+(typing ? '<div class="msg bot typing">Thinking...</div>' : '');
+box.scrollTop = box.scrollHeight;
+}
+async function sendTutor() {
+if (tutorBusy) return;
+const inp = $('#tutorInput'), text = inp.value.trim(); if (!text) return;
+inp.value = ''; tutorMsgs.push({ role: 'user', text });
+tutorBusy = true; $('#tutorSend').disabled = true; renderTutor(true);
+try {
+const history = tutorMsgs.filter(m => !m.err).slice(-20).map(({ role, text }) => ({ role, text }));
+const reply = await callAI({ tool: 'chat', messages: history });
+tutorMsgs.push({ role: 'model', text: reply });
+} catch (e) {
+tutorMsgs.push({ role: 'model', text: '⚠️ ' + e.message, err: true });
+} finally {
+tutorBusy = false; $('#tutorSend').disabled = false; renderTutor(); inp.focus();
+}
+}
+function clearTutor() { tutorMsgs = []; renderTutor(); }
+// ================= KEYBOARD =================
+document.addEventListener('keydown', (e) => {
+if ($('#stackBackdrop').classList.contains('show')) {
+if (e.key === 'ArrowRight') nextCard();
+else if (e.key === 'ArrowLeft') prevCard();
+else if (e.key === ' ') { e.preventDefault(); flipTop(); }
+else if (e.key === 'Escape') closeFlashStack();
+return;
+}
+if (e.key === 'Escape') { $$('.tool').forEach(t => t.classList.remove('show')); toggleSidebar(false); closeAuth(); }
+});
+// ================= AUTH UI (Firebase logic is in the module below) =================
+let authMode = 'signup';
+window.currentUser = null;
+function authBtnClick() { window.currentUser ? (confirm('Log out?') && window.doLogout && window.doLogout()) : openAuth(); }
+function openAuth() { $('#authModal').classList.add('show'); $('#authStatus').textContent = ''; setAuthLabels(); }
+function closeAuth() { $('#authModal').classList.remove('show'); }
+function setAuthLabels() {
+const su = authMode === 'signup';
+$('#authTitle').textContent = su ? 'Sign up' : 'Log in';
+$('#authActionBtn').textContent = su ? 'Sign up' : 'Log in';
+$('#authSwitchBtn').textContent = su ? 'I have an account' : 'Create an account';
+}
+function toggleAuthMode() { authMode = authMode === 'signup' ? 'login' : 'signup'; setAuthLabels(); }
+window.submitAuth = () => { $('#authStatus').textContent = "Sign-in isn't available right now (Firebase didn't load). Check the console."; };
+// ================= START =================
+function renderAll() {
+renderTasks(); renderAssignments(); renderGoals(); renderNotes(); renderGPA(); renderSchedule(); renderStats();
+fillPomoSettings();
+if (!pomo.running) { pomo.remaining = pomoDur(pomo.mode); pomoRender(); }
+}
+populateUnits();
+setAIPlaceholder();
+renderAll();
+countWords();
+const savedSchedFile = lsGet('ghayas_schedule_file', null);
+if (savedSchedFile) showScheduleFile(savedSchedFile);
+setInterval(() => { renderStats(); if ($('#schedule').classList.contains('show')) renderSchedule(); }, 60000);
+</script>
+<!-- ===================== FIREBASE (sign-in + cloud saving) ===================== -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.5.2/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged }
+from "https://www.gstatic.com/firebasejs/10.5.2/firebase-auth.js";
+import { getDatabase, ref, set, get } from "https://www.gstatic.com/firebasejs/10.5.2/firebase-database.js";
+const firebaseConfig = {
+apiKey: "AIzaSyA2z-LpiszeaST7bphmMGHRlpZitBowXQA",
+authDomain: "ghayas-ai-chatbot.firebaseapp.com",
+// Copy the exact databaseURL from Firebase console > Realtime Database
+databaseURL: "https://ghayas-ai-chatbot-default-rtdb.firebaseio.com",
+projectId: "ghayas-ai-chatbot",
+storageBucket: "ghayas-ai-chatbot.appspot.com",
+messagingSenderId: "463866463891",
+appId: "1:463866463891:web:1661e23687a80c0dd76f66"
+};
+const $ = (s) => document.querySelector(s);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+let db = null;
+try { db = getDatabase(app); } catch (e) { console.warn('Realtime Database not set up:', e.message); }
+const friendly = (code) => ({
+'auth/email-already-in-use': 'That email already has an account. Switch to log in.',
+'auth/invalid-email': "That email doesn't look right.",
+'auth/weak-password': 'Password needs at least 6 characters.',
+'auth/invalid-credential': 'Wrong email or password.',
+'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
+'auth/operation-not-allowed': 'Turn on Email/Password sign-in in the Firebase console.',
+'auth/network-request-failed': 'No connection. Check your internet.'
+}[code] || code);
+window.cloudSave = (data) => {
+const u = auth.currentUser;
+if (!u || !db) return;
+set(ref(db, `users/${u.uid}/data`), data).catch(e => console.warn('Cloud save failed:', e.message));
+};
+window.submitAuth = async () => {
+const email = $('#authEmail').value.trim(), pass = $('#authPass').value;
+if (!email || !pass) { $('#authStatus').textContent = 'Enter email and password.'; return; }
+$('#authStatus').textContent = 'Working...';
+try {
+if (authMode === 'signup') {
+const { user } = await createUserWithEmailAndPassword(auth, email, pass);
+if (db) set(ref(db, `users/${user.uid}/profile`), { email: user.email, created: new Date().toISOString() })
+.catch(e => console.warn('Profile save failed:', e.message));
+} else {
+await signInWithEmailAndPassword(auth, email, pass);
+}
+$('#authPass').value = ''; closeAuth();
+} catch (err) {
+$('#authStatus').textContent = friendly(err.code);
+}
+};
+window.doLogout = () => signOut(auth);
+onAuthStateChanged(auth, async (user) => {
+window.currentUser = user;
+$('#authBtn').textContent = user ? `${user.email.split('@')[0]} ✓ (log out)` : 'Sign in / Sign up';
+if (user && db) {
+try {
+const snap = await get(ref(db, `users/${user.uid}/data`));
+window.applyCloud(snap.exists() ? snap.val() : null, user.uid);
+} catch (e) { console.warn('Cloud load failed:', e.message); }
+}
+});
+</script>
+<!-- ===================== FIREBASE RULES (paste into Realtime Database > Rules) ===================== -->
+<script type="text/plain" id="firebase-rules">
+{
+"rules": {
+"users": {
+"$uid": {
+".read": "auth != null && auth.uid === $uid",
+".write": "auth != null && auth.uid === $uid"
+}
+}
+}
+}
+</script>
+<!-- ===================== CLOUDFLARE WORKER CODE (this does NOT run here) =====================
+Copy everything inside this block into your Cloudflare Worker and click Deploy.
+Add your Gemini key in the worker: Settings > Variables and Secrets > Secret named GEMINI_API_KEY. -->
+<script type="text/plain" id="cloudflare-worker-code">
+// ===== GHAYAS AI backend (Cloudflare Worker) =====
+// Check AI Studio for the newest free "Flash" model name and put it here
+const MODEL = "gemini-2.5-flash";
+// Your site's address. "null" lets you test by opening the HTML file directly.
+// REMOVE "null" once your site is online.
+const ALLOWED_ORIGINS = ["null", "https://your-site.netlify.app"];
+const MAX_INPUT = 8000; // max characters per request
+const MAX_PER_MINUTE = 15; // per student IP
+const BASE = `You are GHAYAS, a friendly study helper for students.
+Rules:
+Keep everything school-appropriate. Politely refuse anything inappropriate.
+Teach, don't do the work: never write full essays or finished homework answers to copy.
+Use simple, clear language. Plain text only, no markdown symbols like ** or #.
+If a student mentions being hurt, unsafe, or thinking about self-harm, kindly tell them to talk to a trusted adult right away, or call or text 988 (US).`;
+const PROMPTS = {
+chat: `${BASE}
+You are chatting as a tutor. Keep replies short (under 150 words) unless the student asks for more.
+For homework, guide with hints and questions so the student does the final step.`,
+flashcards: `${BASE}
+Make study flashcards from the student's notes or topic. Return ONLY a JSON array, max 15 items, like:
+[{"q":"question","a":"short answer"}]`,
+quiz: `${BASE}
+Make a multiple-choice practice quiz on the student's topic or notes. Use the number of questions and difficulty they ask for (max 10).
+Return ONLY a JSON array like:
+[{"q":"question","options":["option A","option B","option C","option D"],"answer":0,"why":"one short sentence explaining the right answer"}]
+"answer" is the index (0 to 3) of the correct option. Mix up which position is correct.`,
+summarize: `${BASE}
+Summarize the text into the key points a student needs to study, in 5 to 8 short lines, then one line: "Main idea: ...".`,
+explain: `${BASE}
+Explain how to solve or understand this step by step. Number the steps.
+For homework problems, guide them through the method and let them finish the last step.`,
+essay: `${BASE}
+Give feedback on the student's writing: 2 strengths, 3 specific things to improve (with examples from their text), and 1 tip for next time.
+Do NOT rewrite the essay for them.`
+};
+const JSON_TOOLS = new Set(["flashcards", "quiz"]);
+const hits = new Map();
+export default {
+async fetch(request, env) {
+const origin = request.headers.get("Origin") || "";
+const allowed = ALLOWED_ORIGINS.includes(origin);
+const cors = {
+"Access-Control-Allow-Origin": allowed ? origin : ALLOWED_ORIGINS[ALLOWED_ORIGINS.length - 1],
+"Access-Control-Allow-Methods": "POST, OPTIONS",
+"Access-Control-Allow-Headers": "Content-Type"
+};
+if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+if (request.method !== "POST") return json({ error: "Use POST." }, 405, cors);
+if (!allowed) return json({ error: "This site isn't allowed to use the AI." }, 403, cors);
+const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+const now = Date.now();
+const rec = hits.get(ip) || { n: 0, t: now };
+if (now - rec.t > 60000) { rec.n = 0; rec.t = now; }
+rec.n++; hits.set(ip, rec);
+if (rec.n > MAX_PER_MINUTE) return json({ error: "Slow down a bit. Try again in a minute." }, 429, cors);
+let body;
+try { body = await request.json(); } catch { return json({ error: "Bad request." }, 400, cors); }
+const tool = body.tool;
+if (!PROMPTS[tool]) return json({ error: "Unknown tool." }, 400, cors);
+let contents;
+if (tool === "chat") {
+const msgs = (Array.isArray(body.messages) ? body.messages : []).slice(-20)
+.filter(m => m && typeof m.text === "string" && m.text.trim())
+.map(m => ({ role: m.role === "model" ? "model" : "user", text: m.text.slice(0, MAX_INPUT) }));
+const total = msgs.reduce((n, m) => n + m.text.length, 0);
+if (!msgs.length || msgs[msgs.length - 1].role !== "user") return json({ error: "Type a message first." }, 400, cors);
+if (total > MAX_INPUT * 3) return json({ error: "This chat is too long. Start a new chat." }, 400, cors);
+contents = [];
+for (const m of msgs) {
+const last = contents[contents.length - 1];
+if (last && last.role === m.role) last.parts[0].text += "\n" + m.text;
+else contents.push({ role: m.role, parts: [{ text: m.text }] });
+}
+if (contents[0].role !== "user") contents.shift();
+} else {
+const input = String(body.input || "").trim();
+if (!input) return json({ error: "Type something first." }, 400, cors);
+if (input.length > MAX_INPUT) return json({ error: `Too long. Keep it under ${MAX_INPUT} characters.` }, 400, cors);
+contents = [{ role: "user", parts: [{ text: input }] }];
+}
+const r = await fetch(
+`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+{
+method: "POST",
+headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+body: JSON.stringify({
+system_instruction: { parts: [{ text: PROMPTS[tool] }] },
+contents,
+generationConfig: {
+temperature: tool === "quiz" ? 0.6 : 0.4,
+maxOutputTokens: 3000,
+...(JSON_TOOLS.has(tool) ? { responseMimeType: "application/json" } : {})
+}
+})
+}
+);
+const data = await r.json().catch(() => ({}));
+if (!r.ok) {
+const msg = r.status === 429 ? "The free AI limit was hit. Try again in a bit." : "The AI had a problem. Try again.";
+return json({ error: msg, detail: data.error && data.error.message }, 502, cors);
+}
+const parts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+const text = parts.filter(p => p.text && !p.thought).map(p => p.text).join("").trim();
+if (!text) return json({ error: "No answer came back. Try rewording it." }, 502, cors);
+return json({ text }, 200, cors);
+}
+};
+function json(obj, status, headers) {
+return new Response(JSON.stringify(obj), { status, headers: { ...headers, "Content-Type": "application/json" } });
+}
+</script>
+</body>
+</html>
